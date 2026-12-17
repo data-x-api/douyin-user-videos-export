@@ -2,7 +2,7 @@
 
 抖音博主作品导出：把博主主页链接（App 里复制的分享文字原样粘贴也行）或 sec_uid 交给 `dy_user_videos.py`，这个账号发过的视频从新到旧一页页导出成 Excel 能直接打开的 CSV：文案、话题、点赞、评论、转发、收藏、时长、发布时间、视频链接，要的话再存一份 JSON。**不用登录抖音，不用 Cookie，不用开浏览器**，一个 Python 文件、只用标准库。按页付费：一页最多 20 条，每页 $0.002（2026-12-16 的价目，脚本每次运行前会读现价），**导出 1,000 条作品大约 $0.10**；出错和超时不收费。数据来自 [DataXAPI](https://dataxapi.com/zh/?ref=gh-douyin-user-videos-export) 的接口。
 
-[注册领 Key（可免费试用）](https://dataxapi.com/zh/signin/?ref=gh-douyin-user-videos-export&button=gh-douyin-user-videos-export) · [接口说明](https://dataxapi.com/zh/apis/douyin/users/videos/list/?ref=gh-douyin-user-videos-export) · [English](#english)
+[不装也能用：网页版免费试导](https://dataxapi.com/zh/tools/douyin-creator-videos-export/?ref=gh-douyin-user-videos-export) · [注册领 Key（可免费试用）](https://dataxapi.com/zh/signin/?ref=gh-douyin-user-videos-export&button=gh-douyin-user-videos-export) · [接口说明](https://dataxapi.com/zh/apis/douyin/users/videos/list/?ref=gh-douyin-user-videos-export) · [English](#english)
 
 ## 安装
 
@@ -122,7 +122,7 @@ git clone https://github.com/data-x-api/douyin-user-videos-export && cd douyin-u
 python3 dy_user_videos.py "https://www.douyin.com/user/<sec_uid>" --since 2026-11-01 --pages 50
 ```
 
-Without a key it prints how many pages it would fetch, the most it could cost and where to get a key, and calls nothing. [Get a key (free trial)](https://dataxapi.com/signin/?ref=gh-douyin-user-videos-export&button=gh-douyin-user-videos-export) · [Endpoint docs](https://dataxapi.com/apis/douyin/users/videos/list/?ref=gh-douyin-user-videos-export)
+Without a key it prints how many pages it would fetch, the most it could cost and where to get a key, and calls nothing. [Try it in the browser, no install](https://dataxapi.com/tools/douyin-creator-videos-export/?ref=gh-douyin-user-videos-export) · [Get a key (free trial)](https://dataxapi.com/signin/?ref=gh-douyin-user-videos-export&button=gh-douyin-user-videos-export) · [Endpoint docs](https://dataxapi.com/apis/douyin/users/videos/list/?ref=gh-douyin-user-videos-export)
 
 ## 说明
 
