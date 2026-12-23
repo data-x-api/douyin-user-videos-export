@@ -49,7 +49,9 @@ PLATFORM = {
 VIDEOS, TRANSCRIPT = PLATFORM["list"], PLATFORM["transcript"]
 PER_PAGE = PLATFORM["page_size"]
 FALLBACK_PRICE = Decimal("0.002")  # 2026-12-23，仅供离线预览
-FATAL = {"unauthorized", "forbidden", "insufficient_balance", "max_price_exceeded", "key_disabled"}
+FATAL = {"unauthorized", "forbidden", "insufficient_balance", "max_price_exceeded", "key_disabled",
+         "account_suspended", "key_scope_denied", "key_budget_exceeded", "run_budget_exceeded",
+         "cost_cap_exceeded", "uncharged_cost_limit", "idempotency_conflict", "run_expired"}
 BEIJING = timezone(timedelta(hours=8))
 
 
@@ -100,6 +102,7 @@ class Journal:
             self.db.execute("""CREATE TABLE IF NOT EXISTS pages
                 (request TEXT PRIMARY KEY, token TEXT, created REAL, cost TEXT, response TEXT)""")
             self.db.execute("CREATE INDEX IF NOT EXISTS pages_cost ON pages(cost)")
+            self.db.execute("CREATE TABLE IF NOT EXISTS missed (target TEXT PRIMARY KEY)")
         if self.db.execute("SELECT inputs FROM job").fetchone()[0] != signature:
             self.db.close()
             raise Stop("Different task or inputs. Use a new --out directory.")
@@ -133,6 +136,11 @@ class Journal:
             self.db.execute("INSERT OR REPLACE INTO pages VALUES (?, ?, ?, ?, NULL)",
                             (request, token, saved[1] if saved else time.time(), str(reserve)))
         return request, token, None
+
+    def release(self, request):
+        with self.db:
+            self.db.execute("DELETE FROM pages WHERE request=? AND response IS NULL", (request,))
+        self.used.discard(request)
 
     def finish(self, request, body):
         with self.db:
@@ -213,15 +221,18 @@ class Api:
                     answer = json.load(error)
                 except ValueError:
                     answer = {}
+                finally:
+                    error.close()
+                fatal = answer.get("code") in FATAL or error.code in (401, 402, 403)
+                released = answer.get("charged") is False and answer.get("retry") != "same_key"
                 if (capability == VIDEOS and self.journal and answer.get("code") == "cursor_expired"
                         and answer.get("charged") is False and TRANSCRIPT in self.prices):
                     with self.journal.db:
                         self.journal.db.execute("DELETE FROM pages WHERE request=?", (ref,))
                         self.journal.db.execute("UPDATE batch SET generation=generation+1")
                     raise Stop("翻页凭证过期，重跑将重新读取列表并复用已存逐字稿") from error
-                if capability == TRANSCRIPT and (answer.get("code") in ("not_found", "request_not_served")
-                                                or answer.get("charged") is True):
-                    # 只保存明确的单条结果，临时故障保留请求标识以便恢复。
+                if not fatal and capability == TRANSCRIPT and answer.get("code") == "not_found":
+                    # 明确无口播或不可见的结果不再请求。
                     amount = answer.get("amount") if answer.get("charged") else "0"
                     body = {"unavailable": answer.get("why") or answer.get("reason") or answer.get("code"),
                             "meta": {"billing": {"amount": amount}}}
@@ -229,8 +240,14 @@ class Api:
                     record.update(request_id=answer.get("request_id"), charged=amount)
                     self.calls.append(record)
                     return body
-                if attempt == 1 and (answer.get("retry") in ("yes", "once", "same_key") or (not answer and error.code in (429, 500, 502, 503, 504))):
+                if released and self.journal:
+                    self.journal.release(ref)
+                retry = answer.get("retry") in ("yes", "once", "same_key") or (not answer and error.code in (429, 500, 502, 503, 504))
+                if not fatal and not answer.get("charged") and attempt == 1 and retry:
                     time.sleep(min(int(answer.get("retry_after_seconds") or 3), 30))
+                    if released:
+                        token = self.journal.start(capability, params, price, sequence)[1] if self.journal else str(uuid.uuid4())
+                        request.add_header("Idempotency-Key", token)
                     continue
                 record.update(request_id=answer.get("request_id"), status=answer.get("code") or f"http_{error.code}",
                               charged=answer.get("amount") if answer.get("charged") else "0")
@@ -240,7 +257,7 @@ class Api:
                     message += "：" + "；".join(answer["problems"])
                 if answer.get("code") == "insufficient_balance":
                     message += f"。充值：{answer.get('top_up_url') or SITE + '/zh/console/?ref=' + SOURCE}"
-                if answer.get("code") in FATAL or error.code in (401, 402, 403):
+                if fatal:
                     raise Fatal(message) from error
                 raise Stop(message) from error
             except (URLError, OSError, ValueError) as error:
@@ -401,27 +418,49 @@ def transcripts(api, rows, stem, args, raw, stopped):
     combined = folder / "all.md"
     for video in rows:
         video.update(transcript_status="待转写", transcript_file="")
-    parts = ["# 口播逐字稿\n"]
+    db = api.journal.db
+    prior = {key for key, in db.execute("SELECT target FROM missed")}
+    parts, consecutive = {}, 0
+    order = sorted(enumerate(rows, 1), key=lambda pair: (pair[1]["video_id"] or pair[1]["url"]) not in prior)
     try:
-        for n, video in enumerate(rows if not stopped else [], 1):
-            status, text = transcribe(api, video)
+        for n, video in ([] if stopped else order):
+            target = video["video_id"] or video["url"]
+            try:
+                status, text = transcribe(api, video)
+            except Budget:
+                raise
+            except Stop as error:
+                with db:
+                    db.execute("INSERT OR IGNORE INTO missed VALUES (?)", (target,))
+                status, text = "这次没取到", ""
+                consecutive += 1
+                print(f"  作品 {target}：{error}", file=sys.stderr)
+            else:
+                with db:
+                    db.execute("DELETE FROM missed WHERE target=?", (target,))
+                consecutive = 0
             label = re.sub(r"[^a-zA-Z0-9_-]", "_", str(video["video_id"] or f"missing-{n}"))
             path = folder / f"video-{label}.md"
             block = (f"## {video['published_at_beijing']} · {label}\n\n"
                      f"原作 {video['url'] or '无链接'}\n\n口播状态 {status}\n\n{text}\n")
             write_md(path, block)
             video.update(transcript_status=status, transcript_file=path.relative_to(args.out).as_posix())
-            parts.append(block)
-            print(f"  [{n}/{len(rows)}] {label} {status}", flush=True)
+            parts[n] = block
+            print(f"  [{len(parts)}/{len(rows)}] {label} {status}", flush=True)
+            if consecutive >= 3:
+                raise Stop("连续 3 条没取到，稍后重跑")
     finally:
         pending = sum(r["transcript_status"] == "待转写" for r in rows)
-        if api.generation and pending and combined.exists():
+        missing = sum(r["transcript_status"] == "这次没取到" for r in rows)
+        if pending and combined.exists():
             # 更新中断时保留上一批完整的作品表和合并稿。
             combined = folder / "all.partial.md"
             stem += ".partial"
-        write_md(combined, "\n".join(parts))
+        write_md(combined, "\n".join(["# 口播逐字稿\n"] + [parts[n] for n in sorted(parts)]))
         paths = save(stem, rows, raw, args.out, args.json)
         print(f"  合并文件 {combined}，已列出 {len(rows)} 条，待转写 {pending} 条")
+        if missing:
+            print(f"  这次没取到 {missing} 条，原命令重跑会优先补取。")
     return paths
 
 
@@ -572,7 +611,7 @@ def main() -> int:
                     api.generation = db.execute("SELECT generation FROM batch").fetchone()[0]
         except Stop as error:
             parser.error(str(error))
-    failed = 0
+    failed, incomplete = 0, False
     for n, creator in enumerate(creators, 1):
         print(f"[{n}/{len(creators)}] {creator['label']}")
         try:
@@ -590,6 +629,8 @@ def main() -> int:
             if args.transcribe:
                 try:
                     paths = transcripts(api, rows, stem, args, raw, stopped)
+                    if any(r["transcript_status"] == "这次没取到" for r in rows):
+                        incomplete = True
                 except (KeyboardInterrupt, Stop, Fatal) as reason:
                     print(f"  已暂停：{reason or '中断'}，使用同一目录续跑", file=sys.stderr)
                     failed += 1
@@ -606,7 +647,7 @@ def main() -> int:
                 api.journal.db.execute("UPDATE batch SET complete=1")
         print(f"目录累计（含预留）{usd(api.journal.total)}")
         api.journal.db.close()
-    return 1 if failed else 0
+    return 1 if failed or incomplete else 0
 
 
 if __name__ == "__main__":

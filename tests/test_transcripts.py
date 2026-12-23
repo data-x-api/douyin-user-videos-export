@@ -144,3 +144,62 @@ class Transcripts(unittest.TestCase):
         self.assertEqual(self.execute(".10"), 0)
         self.assertEqual([r["transcript_status"] for r in self.rows()], ["已转写", "已转写"])
         self.assertEqual(len(self.sent), 6)
+
+    def temporary(self, code="temporary", status=502):
+        response = json.dumps({"code": code, "charged": False, "retry": "no"}).encode()
+        return app.HTTPError("u", status, "", {}, io.BytesIO(response))
+
+    def test_skip_failed_video_prefer_it_next_run_and_release_hold(self):
+        self.answers = [page(video("1"), video("2"), video("3")), self.temporary(), speech("2"), speech("1"), speech("3")]
+        self.assertEqual(self.execute(".023"), 1)
+        self.assertEqual([r["transcript_status"] for r in self.rows()], ["这次没取到", "已转写", "待转写"])
+        self.assertIn("原命令重跑", self.console.getvalue())
+        self.assertEqual(self.execute(".10"), 0)
+        self.assertEqual([parse_qs(urlsplit(r.full_url).query)["id"][0] for r in self.sent[1:]], ["1", "2", "1", "3"])
+        self.assertNotEqual(self.sent[1].get_header("Idempotency-key"), self.sent[3].get_header("Idempotency-key"))
+
+    def test_three_consecutive_failures_stop_and_resume(self):
+        self.answers = [page(*(video(str(n)) for n in range(4))), *[self.temporary() for _ in range(3)],
+                        *[speech(str(n)) for n in range(4)]]
+        self.assertEqual(self.execute(".10"), 1)
+        self.assertEqual(len(self.sent), 4)
+        self.assertIn("连续 3 条", self.console.getvalue())
+        self.assertEqual(self.execute(".10"), 0)
+        self.assertEqual(len(self.sent), 8)
+
+    def test_account_limit_stops_without_a_retry_or_hold(self):
+        self.answers = [page(video("1"), video("2")), self.temporary("cost_cap_exceeded", 429)]
+        self.assertEqual(self.execute(".10"), 1)
+        self.assertEqual(len(self.sent), 2)
+        self.assertIn("目录累计（含预留）$0.002", self.console.getvalue())
+        self.assertEqual(self.rows()[0]["transcript_status"], "待转写")
+
+    def test_failed_job_poll_reuses_job_and_keeps_output_order(self):
+        self.answers = [page(video("2"), video("1"), video("3")), speech("2", "second"), processing(),
+                        self.temporary(), speech("3", "third"), speech("1", "first")]
+        self.assertEqual(self.execute(".10"), 1)
+        self.assertEqual(self.execute(".10"), 0)
+        self.assertIn("job=" + JOB, self.sent[-1].full_url)
+        self.assertEqual(len(self.sent), 6)
+        md = (self.out / UID / "all.md").read_text()
+        self.assertLess(md.index("second"), md.index("first"))
+        self.assertLess(md.index("first"), md.index("third"))
+
+    def test_persistent_miss_does_not_prevent_refresh(self):
+        self.answers = [page(video("1"), video("2")), self.temporary(), speech("2"),
+                        page(video("3"), video("1"), video("2")), self.temporary(), speech("3")]
+        self.assertEqual(self.execute(".10"), 1)
+        self.assertEqual(self.execute(".10", "--refresh"), 1)
+        self.assertEqual([r["transcript_status"] for r in self.rows()], ["已转写", "这次没取到", "已转写"])
+        self.assertEqual(len(self.sent), 6)
+        self.assertIn("id=1", self.sent[4].full_url)
+
+    def test_network_failure_keeps_same_key_and_retries_only_missing_video(self):
+        self.answers = [page(video("1"), video("2")), OSError("offline"), OSError("offline"),
+                        speech("2"), speech("1")]
+        self.assertEqual(self.execute(".05"), 1)
+        self.assertEqual(self.execute(".05"), 0)
+        self.assertEqual(len(self.sent), 5)
+        keys = [r.get_header("Idempotency-key") for r in self.sent]
+        self.assertEqual(keys[1], keys[2])
+        self.assertEqual(keys[1], keys[4])
