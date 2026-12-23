@@ -1,23 +1,71 @@
-# 抖音博主作品怎么导出？给主页链接，他发过的视频一条命令存成 CSV
+# 怎么把对标账号所有抖音视频的文案批量提取出来？
 
-抖音博主作品导出：把博主主页链接（App 里复制的分享文字原样粘贴也行）或 sec_uid 交给 `dy_user_videos.py`，这个账号发过的视频从新到旧一页页导出成 Excel 能直接打开的 CSV：文案、话题、点赞、评论、转发、收藏、时长、发布时间、视频链接，要的话再存一份 JSON。**不用登录抖音，不用 Cookie，不用开浏览器**，一个 Python 文件、只用标准库。按页付费：一页最多 20 条，每页 $0.002（2026-12-16 的价目，脚本每次运行前会读现价），**导出 1,000 条作品大约 $0.10**；出错和超时不收费。数据来自 [DataXAPI](https://dataxapi.com/zh/?ref=gh-douyin-user-videos-export) 的接口。
+把博主主页链接交给 `dy_user_videos.py`，加 `--transcribe` 就会导出所有能取到的作品。**作者写的简介进 CSV，视频里说的话单独存逐字稿**，每条一份 Markdown，另有一份 `all.md` 方便整批交给 AI。无需登录抖音，使用 DataXAPI Key，费用包括作品列表和转写，可以设整个目录的美元上限。
 
 [不装也能用：网页版免费试导](https://dataxapi.com/zh/tools/douyin-creator-videos-export/?ref=gh-douyin-user-videos-export) · [注册领 Key（可免费试用）](https://dataxapi.com/zh/signin/?ref=gh-douyin-user-videos-export&button=gh-douyin-user-videos-export) · [接口说明](https://dataxapi.com/zh/apis/douyin/users/videos/list/?ref=gh-douyin-user-videos-export) · [English](#english)
 
 ## 安装
 
 ```bash
-npx skills add data-x-api/douyin-user-videos-export      # 装成 AI 助手的技能（Claude Code、Codex、Cursor 等）
+npx skills add data-x-api/douyin-user-videos-export      # 装成 AI 助手的技能
 # 或者直接用脚本（Python 3.9 以上，不用装任何依赖）：
 git clone https://github.com/data-x-api/douyin-user-videos-export && cd douyin-user-videos-export
 ```
 
-## 用法
+## 一条命令批量转写
+
+用 Python 3.9 或更新版本，不用另装依赖。复制 `.env.example` 为 `.env` 填入 Key，或设置环境变量 `DATAXAPI_API_KEY`。没有 Key 或加上 `--dry-run` 只看计划和单价。
+
+```bash
+PROFILE_URL="https://www.douyin.com/user/MS4wLjABAAAAgq8cb7cn9ByhZbmx-XQDdRTvFzmJeBBXOUO4QflP96M"
+python3 dy_user_videos.py "$PROFILE_URL" --transcribe --max-spend 1 --out out/archive
+```
+
+默认从最新一页翻到末页或累计预算上限。只要最近 10 条，或某天起发布的作品，可以这样选。日期按 UTC 算，包含当天。置顶作品也按发布时间选。
+
+```bash
+python3 dy_user_videos.py "$PROFILE_URL" --transcribe --limit 10 --max-spend 1 --out out/latest
+python3 dy_user_videos.py "$PROFILE_URL" --transcribe --since 2026-12-01 --max-spend 1 --out out/dec
+```
+
+| 文件 | 内容 |
+|---|---|
+| `<账号编号>.csv` | 作品表。`text` 只放作者简介，`transcript_status` 写转写状态，`transcript_file` 指向对应文件 |
+| `<账号编号>/video-<作品编号>.md` | 发布时间、作品链接和口播逐字稿。未识别到人声、图文作品、无法获取分别标明 |
+| `<账号编号>/all.md` | 汇总这一批的逐字稿和状态，不混入作品简介 |
+
+**暂停后怎么继续？** 转写自动保存进度，Ctrl+C 或预算不足时保留已取内容。用同一把 Key、同样的输入和目录再跑，已取的作品页和逐字稿直接从本地读取。预算按目录累计，需要时调高 `--max-spend`。一批完成后想查新作品，加 `--refresh` 重新读取列表，已转写的作品按编号复用。若更新中断，带 `.partial` 的作品表和合并稿记录本次进度，上批完整文件保留。更换账号或筛选条件时用新目录。输出含临时链接和凭证，请保留隐藏文件 `.pages.sqlite3`，不要公开或并发写入。
+
+**长视频怎么取？** 收到排队凭证后会按接口提示等待，自动取回结果。若暂停，请在凭证有效期内续跑（提交后 24 小时）。2026-12-23 目录支持最多 2 小时的视频。脚本会在每次请求前检查最高可能费用，长视频按凭证中的分钟数预留。预算不足会先停下，未确认的请求保留额度并在 23 小时内复用原标识。
+
+### 真实转写 · 2026-12-23 北京时间
+
+以下是公开媒体账号的终端输出。第 3 条返回 `self_only`，表示仅作者可见。第 2 条识别出的文字像歌词，整理口播时要核对原声。
+
+```text
+$ python3 dy_user_videos.py https://www.douyin.com/user/MS4wLjABAAAAgq8cb7cn9ByhZbmx-XQDdRTvFzmJeBBXOUO4QflP96M --transcribe --limit 3 --max-spend 0.50 --out out/news
+作品每页 $0.002，转写每条 $0.002 + 每分钟 $0.0038，首次请求预留 $0.021，长视频按任务分钟数预留。累计上限 $0.50
+[1/1] MS4wLjABAAAAgq8cb7cn9Byh...
+  第 1 页：20 条，扣费 $0.002
+  [1/3] 7722459691741105408 已转写
+  [2/3] 7722418180991323402 已转写
+  [3/3] 7722411751945309449 无法获取（self_only）
+  合并文件 out/news/MS4wLjABAAAAgq8cb7cn9ByhZbmx-XQDdRTvFzmJeBBXOUO4QflP96M/all.md，已列出 3 条，待转写 0 条
+  央视新闻：3 条作品，存到 out/news/MS4wLjABAAAAgq8cb7cn9ByhZbmx-XQDdRTvFzmJeBBXOUO4QflP96M.csv
+调用 4 次，共扣费 $0.0136。
+目录累计（含预留）$0.0136
+```
+
+原命令再跑一次，终端显示 `调用 0 次，共扣费 $0.00。` 两次共花 **$0.0136**。作品表和合并稿都保留 3 条记录，其中 2 条有文字。
+
+另从同一页选了一条 316.01 秒的作品（编号 `7722319162680282402`），单独调用脚本里的转写函数。先收到排队凭证，随后按提示取回 1,278 个字符，实际扣费 **$0.0248**。两项实测共 **$0.0384**。
+
+## 只导出作品表
 
 ```bash
 python3 dy_user_videos.py https://www.douyin.com/user/MS4wLjABAAAAgq8cb7cn9ByhZbmx-XQDdRTvFzmJeBBXOUO4QflP96M   # 默认 5 页，约 100 条
 python3 dy_user_videos.py "长按复制此条消息，打开抖音搜索，查看TA的更多作品。 https://v.douyin.com/xxxx/"     # 分享文字原样粘贴
-python3 dy_user_videos.py <主页链接> --since 2026-11-01 --pages 50       # 只要 11 月 1 日以后发的，拉到更早的就停
+python3 dy_user_videos.py "$PROFILE_URL" --since 2026-11-01 --pages 50       # 只要 11 月 1 日以后发的，拉到更早的就停
 python3 dy_user_videos.py --file creators.txt --all --max-spend 1 --json  # 一行一个博主，每个拉到最后一页
 ```
 
@@ -25,7 +73,7 @@ python3 dy_user_videos.py --file creators.txt --all --max-spend 1 --json  # 一�
 
 给博主的一条视频链接也行：接口先查出发布者，这一步另收一次。
 
-## 真实运行
+## 仅作品表的真实运行
 
 2026 年 12 月 16 日，用 DataXAPI 的 Key 导出央视新闻最近的作品：
 
@@ -36,7 +84,7 @@ $ python3 dy_user_videos.py https://www.douyin.com/user/MS4wLjABAAAAgq8cb7cn9Byh
   第 2 页：20 条，扣费 $0.002
   第 3 页：20 条，扣费 $0.002
   央视新闻：60 条作品，存到 out/MS4wLjABAAAAgq8cb7cn9ByhZbmx-XQDdRTvFzmJeBBXOUO4QflP96M.csv, out/MS4wLjABAAAAgq8cb7cn9ByhZbmx-XQDdRTvFzmJeBBXOUO4QflP96M.json
-调用 3 次，共扣费 $0.006。出错和超时不收费。
+调用 3 次，共扣费 $0.006。
 ```
 
 其中几行（[examples/cctvnews.csv](examples/cctvnews.csv) 是这次导出的一部分，封面和视频地址会过期，已去掉）：
@@ -49,7 +97,7 @@ $ python3 dy_user_videos.py https://www.douyin.com/user/MS4wLjABAAAAgq8cb7cn9Byh
 
 ## 输出哪些列
 
-每个博主一个 `out/<sec_uid>.csv`（带 BOM，Excel 打开中文不乱码），加 `--json` 另存 `out/<sec_uid>.json`（接口原样返回的作品）。
+每个博主一个 `out/<sec_uid>.csv`（带 BOM），加 `--json` 另存 `out/<sec_uid>.json`（接口原样返回的作品）。
 
 | 列 | 意思 |
 |---|---|
@@ -57,7 +105,7 @@ $ python3 dy_user_videos.py https://www.douyin.com/user/MS4wLjABAAAAgq8cb7cn9Byh
 | `video_id` / `url` | 视频编号和链接 |
 | `published_at_beijing` / `published_at_utc` | 发布时间，北京时间和 UTC 各一列 |
 | `is_pinned` | 置顶的作品写 `yes` |
-| `text` / `hashtags` | 文案和话题 |
+| `text` / `hashtags` | 作品简介和话题 |
 | `likes` / `comments` / `shares` / `saves` | 点赞、评论、转发、收藏数 |
 | `duration_s` | 时长（秒） |
 | `categories` | 平台给的内容分类 |
@@ -70,10 +118,13 @@ $ python3 dy_user_videos.py https://www.douyin.com/user/MS4wLjABAAAAgq8cb7cn9Byh
 | 做什么 | 接口 | 怎么算 |
 |---|---|---|
 | 博主作品 | `douyin.users.videos.list` | 每页一次，一页最多 20 条 |
+| 口播逐字稿 | `douyin.videos.transcript.get` | 基础费用加识别分钟数，长视频持凭证取回 |
+
+2026-12-23 目录显示转写每条 $0.002 加每分钟 $0.0038，首次请求预留 $0.021。运行时读取[转写接口现价](https://dataxapi.com/zh/apis/douyin/videos/transcript/get/?ref=gh-douyin-user-videos-export)。以下例子仅算作品列表。
 
 2026-12-16 每页 $0.002（[现价](https://dataxapi.com/prices.json?ref=gh-douyin-user-videos-export)，脚本运行前也会读一次）：**1,000 条作品约 50 页，大约 $0.10**；一个发了 300 条的博主全部导出约 15 页，大约 $0.03。
 
-花费上限：每次调用带 `X-Max-Price`，比现价贵就不调；整次运行不超过 `--max-spend`（默认 $0.50），到了就停，已拿到的照样存下。出错和超时不收费；同一页重试带同一个 `Idempotency-Key`，不会扣两次。
+花费上限：每次调用带 `X-Max-Price`，比现价贵就不调；整次运行不超过 `--max-spend`（默认 $0.50），到了就停，已拿到的照样存下。同一页重试带同一个 `Idempotency-Key`，不会扣两次。
 
 ## 参数
 
@@ -81,7 +132,10 @@ $ python3 dy_user_videos.py https://www.douyin.com/user/MS4wLjABAAAAgq8cb7cn9Byh
 |---|---|---|
 | 博主 | | 主页链接、分享文字或 sec_uid，可以给多个 |
 | `--file` | | 一行一个博主的文本文件 |
-| `--pages N` | 5 | 每个博主最多拉几页 |
+| `--pages N` | 仅列表默认 5 页 | 每个博主最多拉几页 |
+| `--transcribe` | 关 | 逐条转写，默认翻到最后一页，自动续跑 |
+| `--limit N` | 无 | 每个账号最近 N 条，默认翻到够数为止 |
+| `--refresh` | 关 | 完成后重读列表，复用已有逐字稿 |
 | `--all` | 关 | 拉到最后一页（受 `--max-spend` 限制） |
 | `--since` | | 只要这天及以后发的（如 `2026-11-01`，按 UTC 日期），拉到更早的就停 |
 | `--max-spend` | 0.50 | 整次运行最多花多少美元 |
@@ -93,13 +147,7 @@ $ python3 dy_user_videos.py https://www.douyin.com/user/MS4wLjABAAAAgq8cb7cn9Byh
 
 装成技能（`npx skills add data-x-api/douyin-user-videos-export`）后直接说：“把这个抖音博主最近一个月的作品导出成表格，按点赞排，先告诉我要花多少。”技能写法见 [SKILL.md](SKILL.md)。
 
-也可以一行接上 DataXAPI 的远程 MCP，让 AI 直接调同样的接口：
-
-```bash
-claude mcp add --transport http dataxapi "https://api.dataxapi.com/mcp?ch=gh-douyin-user-videos-export" --header "Authorization: Bearer $DATAXAPI_API_KEY"
-```
-
-其他客户端看 [MCP 接入说明](https://dataxapi.com/zh/mcp/?ref=gh-douyin-user-videos-export)。
+也可以直接查看 [MCP 接入说明](https://dataxapi.com/zh/mcp/?ref=gh-douyin-user-videos-export)。
 
 ## 常见问题
 
@@ -115,14 +163,14 @@ claude mcp add --transport http dataxapi "https://api.dataxapi.com/mcp?ch=gh-dou
 
 ## English
 
-**How do I export a Douyin creator's videos?** Give `dy_user_videos.py` the creator's profile link, the share text copied from the app, or their sec_uid. It saves every video they posted, newest first, to a CSV that opens in Excel: caption, hashtags, likes, comments, shares, saves, length, time posted and link; JSON too with `--json`. No Douyin login, no cookies, no browser: one Python file, standard library only. You pay per page: up to 20 videos a page at $0.002 a page (prices of 16 December 2026; the script reads the live price before it runs), so **1,000 videos cost about $0.10**. Errors and timeouts are not charged.
+**How do I transcribe a Douyin creator's videos?** Provide a profile URL and add `--transcribe --limit 10 --max-spend 1`. Omit the limit to fetch all available posts within budget. Captions stay in the CSV. Spoken words go into individual Markdown files and a combined `all.md`. Rerun with the same folder to resume. Add `--refresh` to check for new posts after completion. The script reads live prices for lists and transcription.
 
 ```bash
 git clone https://github.com/data-x-api/douyin-user-videos-export && cd douyin-user-videos-export
 python3 dy_user_videos.py "https://www.douyin.com/user/<sec_uid>" --since 2026-11-01 --pages 50
 ```
 
-Without a key it prints how many pages it would fetch, the most it could cost and where to get a key, and calls nothing. [Try it in the browser, no install](https://dataxapi.com/tools/douyin-creator-videos-export/?ref=gh-douyin-user-videos-export) · [Get a key (free trial)](https://dataxapi.com/signin/?ref=gh-douyin-user-videos-export&button=gh-douyin-user-videos-export) · [Endpoint docs](https://dataxapi.com/apis/douyin/users/videos/list/?ref=gh-douyin-user-videos-export)
+Without a key it prints how many pages it would fetch, the most it could cost and where to get a key, without calling paid endpoints. [Try it in the browser, no install](https://dataxapi.com/tools/douyin-creator-videos-export/?ref=gh-douyin-user-videos-export) · [Get a key (free trial)](https://dataxapi.com/signin/?ref=gh-douyin-user-videos-export&button=gh-douyin-user-videos-export) · [Endpoint docs](https://dataxapi.com/apis/douyin/users/videos/list/?ref=gh-douyin-user-videos-export)
 
 ## 说明
 
@@ -135,6 +183,6 @@ Without a key it prints how many pages it would fetch, the most it could cost an
 python3 dy_user_videos.py "$PROFILE_URL" --pages 2 --max-spend 0.004 --out out/batch1 --resume
 ```
 
-从第一次就加 `--resume`，中途停了用同一把 Key、同样的输入和目录再跑。已成功的页从本地读，按编号去重后重建 CSV。想继续取，调大页数或 `--max-spend`，它是整个目录累计的美元上限，包含未确认请求的预留。请求中断后 23 小时内沿用原请求标识。游标失效时保留旧目录，另开目录从头取，两批之间排序可能变化。目录里有原始页和游标，请保密，同一时间只跑一个进程。
+从第一次就加 `--resume`，中途停了用同一把 Key、同样的输入和目录再跑。已成功的页从本地读，按编号去重后重建 CSV。想继续取，调大页数或 `--max-spend`，它是整个目录累计的美元上限，包含未确认请求的预留。请求中断后 23 小时内沿用原请求标识。只导出列表时，游标失效请保留旧目录，另开目录从头取。转写模式下按提示在原目录重跑，重新读列表，旧逐字稿继续复用。目录里有原始页和游标，请保密，同一时间只跑一个进程。
 
 把 `$PROFILE_URL` 换成博主主页完整链接。用作品链接起步还要预留查作者的费用。
