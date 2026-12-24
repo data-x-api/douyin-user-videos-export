@@ -14,6 +14,8 @@ npx skills add data-x-api/douyin-user-videos-export      # 装成 AI 助手的�
 git clone https://github.com/data-x-api/douyin-user-videos-export && cd douyin-user-videos-export
 ```
 
+不想下载代码，装了 [uv](https://docs.astral.sh/uv/) 的直接 `uvx douyin-user-videos-export 主页链接 --transcribe --dry-run`，也可以 `pipx install douyin-user-videos-export`，参数都一样，`.env` 放在当前文件夹。
+
 ## 一条命令批量转写
 
 用 Python 3.9 或更新版本，不用另装依赖。复制 `.env.example` 为 `.env` 填入 Key，或设置环境变量 `DATAXAPI_API_KEY`。没有 Key 或加上 `--dry-run` 只看计划和单价。
