@@ -26,12 +26,23 @@ from decimal import ROUND_CEILING, Decimal
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+
+class Stay(HTTPRedirectHandler):
+    """不跟跳转：urllib 跳到别的域名也会带着 Key。"""
+
+    def redirect_request(self, *_):
+        return None
+
+
+urlopen = build_opener(Stay).open
 
 API = "https://api.dataxapi.com/v1/"
-SOURCE = "gh-douyin-user-videos-export"
+SOURCE = "gh-douyin-user-videos-export"  # 也写进输出目录的进度里，换一种装法接着跑不会对不上
+CALLER = "pypi-douyin-user-videos-export" if __package__ else SOURCE  # 从 PyPI 装的，来源另记
 SITE = "https://dataxapi.com"
-SIGN_UP = f"{SITE}/zh/signin/?ref={SOURCE}&button={SOURCE}"
+SIGN_UP = f"{SITE}/zh/signin/?ref={CALLER}&button={CALLER}"
 HERE = Path(__file__).resolve().parent
 # 平台接口和作品标识集中在这里，转写与续跑只处理统一的作品和逐字稿字段。
 PLATFORM = {
@@ -77,7 +88,7 @@ def load_env(path: Path) -> None:
 
 
 def pricing(capability: str) -> dict:
-    request = Request(f"{API}catalog/capabilities/{capability}", headers={"User-Agent": SOURCE, "X-Source": SOURCE})
+    request = Request(f"{API}catalog/capabilities/{capability}", headers={"User-Agent": CALLER, "X-Source": CALLER})
     try:
         with urlopen(request, timeout=60) as response:
             info = json.load(response)["data"]["capability"]["pricing"]
@@ -197,8 +208,8 @@ class Api:
             API + capability.replace(".", "/") + "?" + urlencode({**params, "view": "full"}),
             headers={
                 "Authorization": f"Bearer {self.key}",
-                "X-Source": SOURCE,
-                "User-Agent": SOURCE,
+                "X-Source": CALLER,
+                "User-Agent": CALLER,
                 "Idempotency-Key": token,
                 "X-Max-Price": str(price),
             },
@@ -256,7 +267,7 @@ class Api:
                 if answer.get("problems"):
                     message += "：" + "；".join(answer["problems"])
                 if answer.get("code") == "insufficient_balance":
-                    message += f"。充值：{answer.get('top_up_url') or SITE + '/zh/console/?ref=' + SOURCE}"
+                    message += f"。充值：{answer.get('top_up_url') or SITE + '/zh/console/?ref=' + CALLER}"
                 if fatal:
                     raise Fatal(message) from error
                 raise Stop(message) from error
@@ -568,7 +579,8 @@ def main() -> int:
             parser.error("--since 日期无效")
     creators = creators_from(args, parser)
 
-    load_env(HERE / ".env")
+    for file in (Path(".env"), HERE / ".env"):  # 当前文件夹的先，再是脚本旁边的
+        load_env(file)
     key = os.environ.get("DATAXAPI_API_KEY", "").strip()
     try:
         price, live = pricing(VIDEOS)["price"], True

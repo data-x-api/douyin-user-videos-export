@@ -1,0 +1,78 @@
+# The PyPI package: the same file as in this folder, with a command of its own.
+[build-system]
+requires = ["hatchling>=1.27", "hatch-fancy-pypi-readme>=24.1"]
+build-backend = "hatchling.build"
+
+[project]
+name = "douyin-user-videos-export"
+version = "1.0.0"
+description = "抖音博主作品批量导出：主页链接一键导出全部作品表和每条视频逐字稿，CSV/Markdown，不用登录。Export a Douyin creator's videos and transcripts to CSV and Markdown, no login."
+dynamic = ["readme"]
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "DataXAPI (Aurevant LLC)", email = "support@dataxapi.com" }]
+keywords = ["抖音作品导出", "抖音主页视频批量导出", "抖音文案提取", "抖音逐字稿", "douyin", "douyin scraper", "douyin user videos", "douyin transcript", "tiktok china", "csv", "dataxapi"]
+requires-python = ">=3.9"
+# Standard library only.
+dependencies = []
+classifiers = [
+  "Environment :: Console",
+  "Natural Language :: Chinese (Simplified)",
+  "Natural Language :: English",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3 :: Only",
+]
+
+[project.scripts]
+douyin-user-videos-export = "douyin_user_videos_export:main"
+
+[project.urls]
+Homepage = "https://dataxapi.com/zh/tools/douyin-creator-videos-export/?ref=pypi-douyin-user-videos-export"
+Documentation = "https://dataxapi.com/zh/apis/douyin/users/videos/list/?ref=pypi-douyin-user-videos-export"
+Source = "https://github.com/data-x-api/douyin-user-videos-export"
+Issues = "https://github.com/data-x-api/douyin-user-videos-export/issues"
+Pricing = "https://dataxapi.com/pricing/?ref=pypi-douyin-user-videos-export"
+
+[tool.hatch.build.targets.sdist]
+only-include = ["LICENSE", "README.md", "dy_user_videos.py"]
+
+[tool.hatch.build.targets.wheel]
+bypass-selection = true
+
+[tool.hatch.build.targets.wheel.force-include]
+"dy_user_videos.py" = "douyin_user_videos_export/__init__.py"
+
+# The page on PyPI is the README with the installed command in place of the file, and links that work from there.
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.fragments]]
+path = "README.md"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\(#([^)\s]+)\)'
+replacement = '](https://github.com/data-x-api/douyin-user-videos-export#\1)'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\((?!https?://|mailto:)([^)\s]+)\)'
+replacement = '](https://github.com/data-x-api/douyin-user-videos-export/blob/main/\1)'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\b(ref|button)=gh-douyin-user-videos-export'
+replacement = '\1=pypi-douyin-user-videos-export'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = 'git clone https://github\.com/data\-x\-api/douyin\-user\-videos\-export && cd douyin-user-videos-export'
+replacement = 'pipx install douyin-user-videos-export'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(python3 |(?<=`))dy_user_videos\.py'
+replacement = 'douyin-user-videos-export'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '复制 `\.env\.example` 为 `\.env` 填入 Key'
+replacement = '在当前文件夹的 `.env` 里写一行 `DATAXAPI_API_KEY=你的Key`'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = 'cp \.env\.example \.env'
+replacement = 'echo "DATAXAPI_API_KEY=dx_..." >> .env'
