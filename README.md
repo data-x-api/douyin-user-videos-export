@@ -2,6 +2,8 @@
 
 把博主主页链接交给 `dy_user_videos.py`，加 `--transcribe` 就会导出所有能取到的作品。**作者写的简介进 CSV，视频里说的话单独存逐字稿**，每条一份 Markdown，另有一份 `all.md` 方便整批交给 AI。无需登录抖音，使用 DataXAPI Key，费用包括作品列表和转写，可以设整个目录的美元上限。
 
+只有一批视频链接，或者小红书、B 站、快手、视频号、TikTok、YouTube 的也要一起转，用 [bulk-video-transcripts](https://github.com/data-x-api/bulk-video-transcripts)。For links from other platforms, use that one.
+
 [不装也能用：网页版免费试导](https://dataxapi.com/zh/tools/douyin-creator-videos-export/?ref=gh-douyin-user-videos-export) · [注册领 Key（可免费试用）](https://dataxapi.com/zh/signin/?ref=gh-douyin-user-videos-export&button=gh-douyin-user-videos-export) · [接口说明](https://dataxapi.com/zh/apis/douyin/users/videos/list/?ref=gh-douyin-user-videos-export) · [English](#english)
 
 ## 安装
