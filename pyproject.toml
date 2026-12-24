@@ -43,6 +43,7 @@ bypass-selection = true
 "dy_user_videos.py" = "douyin_user_videos_export/__init__.py"
 
 # The page on PyPI is the README with the installed command in place of the file, and links that work from there.
+# Prices outside code go into code: PyPI sets what stands between two dollar signs as a formula.
 [tool.hatch.metadata.hooks.fancy-pypi-readme]
 content-type = "text/markdown"
 
@@ -76,3 +77,7 @@ replacement = '在当前文件夹的 `.env` 里写一行 `DATAXAPI_API_KEY=你�
 [[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
 pattern = 'cp \.env\.example \.env'
 replacement = 'echo "DATAXAPI_API_KEY=dx_..." >> .env'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(?ms)(\$\d(?:[\d.,]*\d)?)(?=[^`\n]*(?:`[^`\n]*`[^`\n]*)*$)(?=(?:(?!```).)*(?:```(?:(?!```).)*```(?:(?!```).)*)*\Z)'
+replacement = '`\1`'
